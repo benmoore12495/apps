@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>US Open 2026 – Pick'em</title>
+  <title>British Open 2026 – Pick'em</title>
   <script>
     (async function () {
-      const CURRENT_VERSION = 1;
+      const CURRENT_VERSION = 2;
       try {
         const r = await fetch("version.json", { cache: "no-store" });
         const { version } = await r.json();
@@ -308,7 +308,7 @@
 <body>
 
 <header class="site-header">
-  <h1>US Open 2026</h1>
+  <h1>British Open 2026</h1>
   <p class="subtitle">Pick'em Score Comparison</p>
   <p class="last-updated" id="lastUpdated">–</p>
   <br>
@@ -420,19 +420,16 @@
 <script>
   // ── Picks (use full ESPN display names) ──────────────────────────────────
   const PICKS = {
-    ben:    ["Jon Rahm", "Rory McIlroy", "Cameron Young", "Ludvig Aberg", "Xander Schauffele"],
-    andrew: ["Scottie Scheffler", "Matt Fitzpatrick", "Tommy Fleetwood", "Bryson DeChambeau", "Viktor Hovland"]
+    ben:    ["Rory McIlroy", "Sam Burns", "Collin Morikawa", "Chris Gotterup", "Xander Schauffele"],
+    andrew: ["Scottie Scheffler", "Matt Fitzpatrick", "Tommy Fleetwood", "Jon Rahm", "Viktor Hovland"]
   };
 
-  // ESPN treats "Cam Young" as "Cameron Young" — add any other aliases here
-  const NAME_ALIASES = {
-    "cam young": "cameron young",
-    "matty fitz": "matt fitzpatrick"
-  };
+  // ESPN display-name mismatches go here, e.g. "matty fitz": "matt fitzpatrick"
+  const NAME_ALIASES = {};
 
-  // US Open 2026 — event ID 401811952
+  // The Open Championship 2026 (Royal Birkdale) — event ID 401811957
   const ESPN_URLS = [
-    "https://site.api.espn.com/apis/site/v2/sports/golf/leaderboard?league=pga&event=401811952",
+    "https://site.api.espn.com/apis/site/v2/sports/golf/leaderboard?league=pga&event=401811957",
   ];
 
   // ── Helpers ──────────────────────────────────────────────────────────────
@@ -526,8 +523,8 @@
     return { score, round, thru, missedCut, statusId, statusName, period };
   }
 
-  // US Open 2026 ESPN event ID (matches the &event= param in ESPN_URLS)
-  const US_OPEN_EVENT_ID = "401811952";
+  // The Open Championship 2026 ESPN event ID (matches the &event= param in ESPN_URLS)
+  const OPEN_CHAMPIONSHIP_EVENT_ID = "401811957";
 
   // ── Build name → data map from ESPN response ─────────────────────────────
   function buildPlayerMap(data) {
@@ -535,13 +532,13 @@
     const events = data?.events ?? [];
 
     // Select the event by ID first (exactly how the golf_pool app does it) so
-    // we never latch onto a stale/duplicate "U.S. Open" entry. Fall back to a
-    // name match, then to whichever event has the most competitors.
-    const isUSOpen = ev => /u\.?s\.? open/i.test(ev?.name ?? "") ||
-                           /u\.?s\.? open/i.test(ev?.shortName ?? "");
+    // we never latch onto a stale/duplicate "Open Championship" entry. Fall
+    // back to a name match, then to whichever event has the most competitors.
+    const isOpenChampionship = ev => /open championship/i.test(ev?.name ?? "") ||
+                                     /open championship/i.test(ev?.shortName ?? "");
     const targetEv =
-      events.find(ev => String(ev?.id) === US_OPEN_EVENT_ID) ??
-      events.find(isUSOpen) ??
+      events.find(ev => String(ev?.id) === OPEN_CHAMPIONSHIP_EVENT_ID) ??
+      events.find(isOpenChampionship) ??
       events.reduce((best, ev) => {
         const n = ev?.competitions?.[0]?.competitors?.length ?? 0;
         return n > (best?.competitions?.[0]?.competitors?.length ?? 0) ? ev : best;
@@ -568,7 +565,7 @@
       const missedCut = parsed.missedCut || (maxPeriod >= 3 && parsed.period <= 2);
       map[key] = { displayName, ...parsed, missedCut };
       // Debug: capture raw ESPN fields for our picks
-      const allPicks = ["rahm","mcilroy","young","aberg","schauffele","scheffler","fitzpatrick","fleetwood","dechambeau","hovland"];
+      const allPicks = ["mcilroy","burns","morikawa","gotterup","schauffele","scheffler","fitzpatrick","fleetwood","rahm","hovland"];
       if (allPicks.some(p => key.includes(p))) {
         debugRows.push({
           name:                        displayName,
