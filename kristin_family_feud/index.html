@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kristin Family Feud</title>
+  <script>
+    (async function () {
+      const CURRENT_VERSION = 1;
+      try {
+        const r = await fetch("version.json", { cache: "no-store" });
+        const { version } = await r.json();
+        if (version !== CURRENT_VERSION) location.reload(true);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Lato:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+
+    <!-- Name -->
+    <div id="screen-name" class="screen active">
+      <div class="logo">
+        <div class="oval"><span class="ben">KRISTIN</span><span class="feud">FAMILY FEUD</span></div>
+        <p class="subtitle">We surveyed 1 Kristin. Pick the 2 answers you think she ranked highest!</p>
+      </div>
+      <div class="card">
+        <label for="player-name">Your Name</label>
+        <input type="text" id="player-name" placeholder="Enter your name" autocomplete="given-name" autocorrect="off">
+        <button class="btn" onclick="startGame()">Let's Play!</button>
+        <div id="name-error" class="error"></div>
+        <p class="muted center" style="margin-top: 4px;">
+          Kristin ranked 5 answers for each question. Pick 2 —<br>
+          you get points for both: her #1 = 5, #2 = 4 … #5 = 1.<br>
+          Best possible: 9 per question, 90 total.
+        </p>
+      </div>
+    </div>
+
+    <!-- Questions -->
+    <div id="screen-questions" class="screen">
+      <div class="progress-label" id="progress-label">Question 1 of 10</div>
+      <div class="progress-track"><div class="progress-fill" id="progress-fill" style="width: 0%"></div></div>
+      <div class="q-head">
+        <div class="q-num">SURVEY SAYS…</div>
+        <div class="q-body" id="q-body"></div>
+        <div class="q-hint" id="q-hint">Pick Kristin's top 2 answers</div>
+      </div>
+      <div class="board" id="board"></div>
+      <button class="btn" id="next-btn" onclick="next()" disabled>Next →</button>
+      <button class="btn secondary" id="back-btn" onclick="goBack()">← Previous question</button>
+    </div>
+
+    <!-- Results -->
+    <div id="screen-done" class="screen">
+      <div class="card center">
+        <div class="q-num" id="score-name">YOUR SCORE</div>
+        <div class="score-big"><span id="score">0</span><span class="score-max">/<span id="score-max">90</span></span></div>
+        <p class="muted" id="score-msg"></p>
+      </div>
+      <div class="section-title">KRISTIN'S ANSWERS</div>
+      <p class="muted center" style="margin-bottom: 12px;">Gold = your picks</p>
+      <div id="breakdown"></div>
+      <button class="btn" onclick="playAgain()">Play Again</button>
+    </div>
+  </div>
+
+  <script src="questions.js"></script>
+  <script>
+    let playerName = '';
+    let answers = [];
+    let current = 0;
+    const STORE = 'kristin_feud_progress_v1';
+
+    function showScreen(id) {
+      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+      window.scrollTo(0, 0);
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function persist() {
+      try { localStorage.setItem(STORE, JSON.stringify({ name: playerName, answers, current })); } catch (e) {}
+    }
+
+    function startGame() {
+      playerName = document.getElementById('player-name').value.trim();
+      const err = document.getElementById('name-error');
+      err.textContent = '';
+      if (!playerName) { err.textContent = 'Please enter your name to continue.'; return; }
+
+      answers = QUESTIONS.map(() => []);
+      current = 0;
+      // Resume a half-finished game for the same name on this device.
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORE) || 'null');
+        if (saved && saved.name.toLowerCase() === playerName.toLowerCase() && Array.isArray(saved.answers)) {
+          answers = QUESTIONS.map((_, i) => Array.isArray(saved.answers[i]) ? saved.answers[i] : []);
+          current = Math.min(saved.current || 0, QUESTIONS.length - 1);
+        }
+      } catch (e) {}
+      showQuestion();
+      showScreen('screen-questions');
+    }
+
+    function showQuestion() {
+      const total = QUESTIONS.length;
+      document.getElementById('progress-label').textContent = `Question ${current + 1} of ${total}`;
+      document.getElementById('progress-fill').style.width = `${(current / total) * 100}%`;
+      document.getElementById('q-body').textContent = QUESTIONS[current].q;
+      document.getElementById('back-btn').style.display = current > 0 ? 'block' : 'none';
+      document.getElementById('next-btn').textContent = current === total - 1 ? 'See My Score' : 'Next →';
+
+      const board = document.getElementById('board');
+      board.innerHTML = '';
+      QUESTIONS[current].choices.forEach((choice, i) => {
+        const btn = document.createElement('button');
+        btn.className = 'tile';
+        btn.innerHTML = `<span class="badge">${LETTERS[i]}</span><span class="label"></span>`;
+        btn.querySelector('.label').textContent = choice;
+        btn.onclick = () => pick(i);
+        board.appendChild(btn);
+      });
+      refresh();
+    }
+
+    function refresh() {
+      const sel = answers[current];
+      document.querySelectorAll('#board .tile').forEach((b, j) => b.classList.toggle('selected', sel.includes(j)));
+      const left = PICKS - sel.length;
+      document.getElementById('q-hint').textContent =
+        left === PICKS ? `Pick Kristin's top ${PICKS} answers` : left > 0 ? `Pick ${left} more` : 'Tap Next when you\'re ready';
+      document.getElementById('next-btn').disabled = left > 0;
+    }
+
+    function pick(i) {
+      const sel = answers[current];
+      if (sel.includes(i)) {
+        answers[current] = sel.filter(x => x !== i);          // tap again to un-pick
+      } else if (sel.length < PICKS) {
+        answers[current] = [...sel, i];
+      } else {
+        answers[current] = [...sel.slice(1), i];               // swap out the oldest pick
+      }
+      persist();
+      refresh();
+    }
+
+    function next() {
+      if (answers[current].length < PICKS) return;
+      if (current < QUESTIONS.length - 1) {
+        current++;
+        persist();
+        showQuestion();
+      } else {
+        showResults();
+      }
+    }
+
+    function goBack() {
+      if (current > 0) { current--; persist(); showQuestion(); }
+    }
+
+    function showResults() {
+      let total = 0;
+      const perQ = POINTS.slice(0, PICKS).reduce((a, b) => a + b, 0);
+      document.getElementById('breakdown').innerHTML = QUESTIONS.map((q, qi) => {
+        const r = KRISTIN_RANKING[qi];
+        const mine = answers[qi];
+        const pts = mine.reduce((sum, a) => sum + (r.indexOf(a) >= 0 ? POINTS[r.indexOf(a)] : 0), 0);
+        total += pts;
+        const tiles = r.map((ci, rank) => `<div class="tile${mine.includes(ci) ? ' selected' : ''}" style="cursor: default;">
+            <span class="badge">${rank + 1}</span>
+            <span class="label">${esc(q.choices[ci])}</span>
+            <span class="right">${POINTS[rank]}</span></div>`).join('');
+        return `<div class="card">
+          <div class="row" style="margin-bottom: 6px;">
+            <div class="q-num" style="margin: 0;">QUESTION ${qi + 1}</div>
+            <span class="status-pill ${pts >= perQ - 1 ? 'ok' : ''}">+${pts} pts</span>
+          </div>
+          <div class="q-body" style="font-size: 17px; margin-bottom: 12px;">${esc(q.q)}</div>
+          <div class="board">${tiles}</div></div>`;
+      }).join('');
+
+      const max = perQ * QUESTIONS.length;
+      const pct = total / max;
+      document.getElementById('score').textContent = total;
+      document.getElementById('score-max').textContent = max;
+      document.getElementById('score-name').textContent = `${playerName.toUpperCase()}'S SCORE`;
+      document.getElementById('score-msg').textContent =
+        pct >= 0.9 ? 'Basically Kristin\'s twin. 🏆' :
+        pct >= 0.75 ? 'You know Kristin really well! 🎉' :
+        pct >= 0.6 ? 'Not bad — solid Kristin knowledge. 👍' :
+        pct >= 0.45 ? 'Hmm… you might need more Kristin time. 🤔' :
+                      'Do you even know Kristin?? 😂';
+      try { localStorage.removeItem(STORE); } catch (e) {}
+      showScreen('screen-done');
+    }
+
+    function playAgain() {
+      document.getElementById('player-name').value = '';
+      showScreen('screen-name');
+    }
+
+    document.getElementById('player-name').addEventListener('keypress', e => {
+      if (e.key === 'Enter') startGame();
+    });
+  </script>
+</body>
+</html>
