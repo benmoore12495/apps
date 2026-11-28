@@ -307,3 +307,16 @@ input:focus { outline: none; border-color: var(--gold); }
 .status-pill.ok { background: rgba(63, 191, 107, 0.2); color: #8fe3ac; }
 .status-pill.warn { background: rgba(255, 138, 31, 0.2); color: #ffc08a; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+/* ── Score ── */
+.score-big {
+  font-family: 'Bungee', 'Arial Black', sans-serif;
+  font-size: 64px;
+  line-height: 1.1;
+  color: var(--gold);
+  margin: 6px 0 4px;
+  text-shadow: 0 0 24px rgba(245, 200, 66, 0.4);
+}
+.score-max { font-size: 24px; color: var(--text-dim); }
+#next-btn { margin-top: 20px; }
+#back-btn { margin-top: 10px; }
