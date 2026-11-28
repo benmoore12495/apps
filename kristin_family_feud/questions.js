@@ -24,7 +24,18 @@ const QUESTIONS = [
     choices: ["Iced coffee", "Chapstick", "Her phone", "Dry shampoo", "A cozy blanket"] }
 ];
 
-const KRISTIN_RANKING = [null, null, null, null, null, null, null, null, null, null];
+const KRISTIN_RANKING = [
+  [0, 1, 3, 2, 4], // 1  Iced latte, Black coffee, Chai latte, Cold brew, Frappuccino
+  [3, 0, 2, 1, 4], // 2  Love Island, The Office, Grey's Anatomy, Friends, Ted Lasso
+  [3, 4, 1, 2, 0], // 3  Choc chip cookies, Apple pie, Brownies, Ice cream, Cheesecake
+  [4, 0, 1, 2, 3], // 4  Enchiladas, Tacos, Burrito, Quesadilla, Nachos
+  [1, 3, 2, 0, 4], // 5  Reading, Long walk, Netflix, Bubble bath, Shopping
+  [0, 1, 4, 2, 3], // 6  Fancy dinner, Movie night in, Cooking together, Concert, Bowling
+  [1, 4, 2, 0, 3], // 7  Seat kicker, Armrest hog, Middle seat, Crying baby, Turbulence
+  [4, 0, 2, 1, 3], // 8  Swedish Fish, Reese's, Skittles, M&M's, KitKat
+  [3, 0, 1, 4, 2], // 9  Trader Joe's, Target, Amazon, TJ Maxx, Costco
+  [2, 1, 0, 4, 3]  // 10 Her phone, Chapstick, Iced coffee, Cozy blanket, Dry shampoo
+];
 
 // How many answers each player picks per question.
 const PICKS = 2;
