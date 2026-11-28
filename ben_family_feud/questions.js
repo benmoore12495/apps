@@ -23,10 +23,21 @@ const QUESTIONS = [
   { q: "Best ice cream flavor?",
     choices: ["Cookie dough", "Mint chocolate chip", "Cookies & cream", "Chocolate", "Vanilla"] },
   { q: "Something Ben can't live without?",
-    choices: ["Phone", "Coffee", "Golf clubs", "Sports on TV", "A good nap"] }
+    choices: ["Ranch dressing", "Crocs", "A tall glass of chocolate milk", "Reality TV", "Sunglasses"] }
 ];
 
-const BEN_RANKING = [null, null, null, null, null, null, null, null, null, null];
+const BEN_RANKING = [
+  [2, 3, 1, 4, 0], // 1  Mac & cheese, Green bean casserole, Stuffing, Cranberry sauce, Mashed potatoes
+  [0, 2, 1, 3, 4], // 2  Masters, The Open, U.S. Open, PGA Championship, Ryder Cup
+  [0, 1, 2, 3, 4], // 3  Pepperoni, Sausage, Mushrooms, Buffalo chicken, Pineapple
+  [2, 3, 0, 4, 1], // 4  Chipotle, Taco Bell, Chick-fil-A, Wendy's, McDonald's
+  [3, 0, 1, 2, 4], // 5  Golf trip, Beach, Mountains, Big city, Cruise
+  [2, 0, 3, 1, 4], // 6  Breakfast burrito, Bacon & eggs, Bagel, Pancakes, Waffles
+  [3, 0, 1, 2, 4], // 7  Bathroom, Dishes, Laundry, Mowing, Trash
+  [3, 1, 2, 4, 0], // 8  Halloween, Thanksgiving, Fourth of July, New Year's Eve, Christmas
+  [0, 2, 1, 4, 3], // 9  Cookie dough, Cookies & cream, Mint chip, Vanilla, Chocolate
+  [3, 4, 0, 2, 1]  // 10 Reality TV, Sunglasses, Ranch, Chocolate milk, Crocs
+];
 
 // Points for picking Ben's #1, #2, #3, #4, #5 answer.
 const POINTS = [5, 4, 3, 2, 1];
