@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ben Family Feud</title>
+  <script>
+    (async function () {
+      const CURRENT_VERSION = 1;
+      try {
+        const r = await fetch("version.json", { cache: "no-store" });
+        const { version } = await r.json();
+        if (version !== CURRENT_VERSION) location.reload(true);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Lato:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+
+    <!-- Name -->
+    <div id="screen-name" class="screen active">
+      <div class="logo">
+        <div class="oval"><span class="ben">BEN</span><span class="feud">FAMILY FEUD</span></div>
+        <p class="subtitle">We surveyed 1 Ben. Pick the answer you think was his #1!</p>
+      </div>
+      <div class="card">
+        <label for="player-name">Your Name</label>
+        <input type="text" id="player-name" placeholder="Enter your name" autocomplete="given-name" autocorrect="off">
+        <button class="btn" onclick="startGame()">Let's Play!</button>
+        <div id="name-error" class="error"></div>
+        <p class="muted center" style="margin-top: 4px;">
+          Ben ranked 5 answers for each question.<br>
+          His #1 = 5 pts, #2 = 4 pts … #5 = 1 pt.
+        </p>
+      </div>
+      <a href="results.html" class="btn secondary">Leaderboard</a>
+    </div>
+
+    <!-- Questions -->
+    <div id="screen-questions" class="screen">
+      <div class="progress-label" id="progress-label">Question 1 of 10</div>
+      <div class="progress-track"><div class="progress-fill" id="progress-fill" style="width: 0%"></div></div>
+      <div class="q-head">
+        <div class="q-num" id="q-num">SURVEY SAYS…</div>
+        <div class="q-body" id="q-body"></div>
+        <div class="q-hint">Which answer did Ben rank #1?</div>
+      </div>
+      <div class="board" id="board"></div>
+      <button class="btn secondary" id="back-btn" onclick="goBack()" style="margin-top: 20px;">← Previous question</button>
+    </div>
+
+    <!-- Done -->
+    <div id="screen-done" class="screen">
+      <div class="center">
+        <div class="big-icon">🔒</div>
+        <h2 class="title">Answers locked in!</h2>
+        <p class="muted" id="done-text">Thanks for playing! Scores show up once Ben reveals the board.</p>
+      </div>
+      <a href="results.html" class="btn">See the Leaderboard</a>
+    </div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-database-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="questions.js"></script>
+  <script>
+    let playerName = '';
+    let playerKey = '';
+    let answers = [];
+    let current = 0;
+    let db;
+
+    try {
+      firebase.initializeApp(firebaseConfig);
+      db = firebase.database();
+    } catch (e) {
+      console.error('Firebase init error:', e);
+    }
+
+    function showScreen(id) {
+      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+      window.scrollTo(0, 0);
+    }
+
+    function keyFor(name) {
+      return name.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '') || 'player';
+    }
+
+    async function startGame() {
+      playerName = document.getElementById('player-name').value.trim();
+      const err = document.getElementById('name-error');
+      err.textContent = '';
+      if (!playerName) { err.textContent = 'Please enter your name to continue.'; return; }
+
+      playerKey = keyFor(playerName);
+      answers = new Array(QUESTIONS.length).fill(null);
+      current = 0;
+
+      // Resume a half-finished game for the same name on this device.
+      try {
+        const saved = JSON.parse(localStorage.getItem('ben_feud_progress') || 'null');
+        if (saved && saved.key === playerKey && Array.isArray(saved.answers)) {
+          answers = saved.answers.slice(0, QUESTIONS.length);
+          while (answers.length < QUESTIONS.length) answers.push(null);
+          const next = answers.findIndex(a => a === null);
+          current = next === -1 ? QUESTIONS.length - 1 : next;
+        }
+      } catch (e) {}
+
+      showQuestion();
+      showScreen('screen-questions');
+    }
+
+    function showQuestion() {
+      const total = QUESTIONS.length;
+      const q = QUESTIONS[current];
+      document.getElementById('progress-label').textContent = `Question ${current + 1} of ${total}`;
+      document.getElementById('progress-fill').style.width = `${(current / total) * 100}%`;
+      document.getElementById('q-body').textContent = q.q;
+      document.getElementById('back-btn').style.display = current > 0 ? 'block' : 'none';
+
+      const board = document.getElementById('board');
+      board.innerHTML = '';
+      q.choices.forEach((choice, i) => {
+        const btn = document.createElement('button');
+        btn.className = 'tile' + (answers[current] === i ? ' selected' : '');
+        btn.innerHTML = `<span class="badge">${LETTERS[i]}</span><span class="label"></span>`;
+        btn.querySelector('.label').textContent = choice;
+        btn.onclick = () => pick(i);
+        board.appendChild(btn);
+      });
+    }
+
+    function save(done) {
+      try {
+        localStorage.setItem('ben_feud_progress', JSON.stringify({ key: playerKey, answers }));
+      } catch (e) {}
+      if (!db) return;
+      const data = { name: playerName, answers: answers.map(a => a === null ? -1 : a), updatedAt: Date.now() };
+      if (done) data.finished = true;
+      db.ref(`${DB_ROOT}/players/${playerKey}`).update(data).catch(e => console.error('Save error:', e));
+    }
+
+    function pick(i) {
+      answers[current] = i;
+      document.querySelectorAll('#board .tile').forEach((b, j) => {
+        b.classList.toggle('selected', j === i);
+        b.disabled = true;
+      });
+      const done = current === QUESTIONS.length - 1;
+      save(done);
+
+      setTimeout(() => {
+        if (!done) {
+          current++;
+          showQuestion();
+        } else {
+          document.getElementById('progress-fill').style.width = '100%';
+          showScreen('screen-done');
+        }
+      }, 450);
+    }
+
+    function goBack() {
+      if (current > 0) { current--; showQuestion(); }
+    }
+
+    document.getElementById('player-name').addEventListener('keypress', e => {
+      if (e.key === 'Enter') startGame();
+    });
+  </script>
+</body>
+</html>

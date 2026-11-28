@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Leaderboard | Ben Family Feud</title>
+  <script>
+    (async function () {
+      const CURRENT_VERSION = 1;
+      try {
+        const r = await fetch("version.json", { cache: "no-store" });
+        const { version } = await r.json();
+        if (version !== CURRENT_VERSION) location.reload(true);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Lato:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <a href="index.html" class="back-link">← Play</a>
+    <div class="logo">
+      <div class="oval"><span class="ben">BEN</span><span class="feud">FAMILY FEUD</span></div>
+    </div>
+
+    <!-- Waiting for reveal -->
+    <div id="view-hidden" style="display: none;">
+      <div class="card center">
+        <div class="big-icon" style="margin-top: 0;">🤫</div>
+        <h2 class="title">Survey's still sealed</h2>
+        <p class="muted">Ben hasn't revealed his answers yet. Hang tight!</p>
+      </div>
+      <div class="section-title">WHO'S PLAYED</div>
+      <div class="card" id="played-list"></div>
+    </div>
+
+    <!-- Revealed -->
+    <div id="view-results" style="display: none;">
+      <div class="tabs">
+        <button id="tab-lb" class="active" onclick="setTab('lb')">Leaderboard</button>
+        <button id="tab-board" onclick="setTab('board')">The Board</button>
+      </div>
+      <div id="pane-lb" class="card"></div>
+      <div id="pane-board" style="display: none;"></div>
+    </div>
+
+    <p class="muted center" id="status" style="margin-top: 10px;">Loading…</p>
+    <a href="host.html" class="muted center" style="margin-top: 24px; display: block;">Host controls</a>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-database-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="questions.js"></script>
+  <script>
+    let state = { players: {}, ranking: {}, revealed: false };
+    let tab = 'lb';
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    db.ref(DB_ROOT).on('value', snap => {
+      const v = snap.val() || {};
+      state = { players: v.players || {}, ranking: v.ranking || {}, revealed: !!v.revealed };
+      render();
+    }, err => {
+      document.getElementById('status').textContent = 'Could not load results: ' + err.message;
+    });
+
+    function rankingFor(qi) {
+      const r = state.ranking[qi] ?? BEN_RANKING[qi];
+      return Array.isArray(r) && r.length === QUESTIONS[qi].choices.length ? r : null;
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function setTab(t) {
+      tab = t;
+      document.getElementById('tab-lb').classList.toggle('active', t === 'lb');
+      document.getElementById('tab-board').classList.toggle('active', t === 'board');
+      document.getElementById('pane-lb').style.display = t === 'lb' ? 'block' : 'none';
+      document.getElementById('pane-board').style.display = t === 'board' ? 'block' : 'none';
+    }
+
+    function playerList() {
+      return Object.values(state.players).map(p => ({
+        name: p.name,
+        answers: Array.isArray(p.answers) ? p.answers : Object.values(p.answers || {}),
+        finished: !!p.finished
+      }));
+    }
+
+    function render() {
+      const players = playerList();
+      const rankedCount = QUESTIONS.filter((_, i) => rankingFor(i)).length;
+      document.getElementById('status').textContent =
+        `${players.length} player${players.length === 1 ? '' : 's'} · ${players.filter(p => p.finished).length} finished`;
+
+      if (!state.revealed) {
+        document.getElementById('view-hidden').style.display = 'block';
+        document.getElementById('view-results').style.display = 'none';
+        document.getElementById('played-list').innerHTML = players.length
+          ? players.map(p => `<div class="lb-row"><span class="lb-name">${esc(p.name)}</span>
+              <span class="status-pill ${p.finished ? 'ok' : 'warn'}">${p.finished ? 'Done' : 'In progress'}</span></div>`).join('')
+          : '<p class="muted center">No one yet — be the first!</p>';
+        return;
+      }
+
+      document.getElementById('view-hidden').style.display = 'none';
+      document.getElementById('view-results').style.display = 'block';
+
+      // Score each player.
+      const maxScore = rankedCount * POINTS[0];
+      const scored = players.map(p => {
+        let score = 0, topHits = 0;
+        QUESTIONS.forEach((_, qi) => {
+          const r = rankingFor(qi);
+          const a = p.answers[qi];
+          if (!r || a == null || a < 0) return;
+          const rank = r.indexOf(a);
+          if (rank >= 0) score += POINTS[rank];
+          if (rank === 0) topHits++;
+        });
+        return { ...p, score, topHits };
+      }).sort((a, b) => b.score - a.score || b.topHits - a.topHits || a.name.localeCompare(b.name));
+
+      const medals = ['🥇', '🥈', '🥉'];
+      let lastScore = null, lastPlace = 0;
+      document.getElementById('pane-lb').innerHTML = scored.length ? scored.map((p, i) => {
+        const place = p.score === lastScore ? lastPlace : i + 1;
+        lastScore = p.score; lastPlace = place;
+        return `<div class="lb-row">
+          <span class="lb-rank">${medals[place - 1] || place}</span>
+          <span class="lb-name">${esc(p.name)}<small>${p.topHits} #1 answer${p.topHits === 1 ? '' : 's'}${p.finished ? '' : ' · still playing'}</small></span>
+          <span class="lb-score">${p.score}<span class="muted" style="font-size: 12px;">/${maxScore}</span></span>
+        </div>`;
+      }).join('') : '<p class="muted center">No players yet.</p>';
+
+      // The board: each question in Ben's order, with who picked what.
+      document.getElementById('pane-board').innerHTML = QUESTIONS.map((q, qi) => {
+        const r = rankingFor(qi);
+        const head = `<div class="q-num">QUESTION ${qi + 1}</div><div class="q-body" style="font-size: 17px; margin-bottom: 12px;">${esc(q.q)}</div>`;
+        if (!r) return `<div class="card">${head}<p class="muted">Ben hasn't ranked this one yet.</p></div>`;
+        const tiles = r.map((ci, rank) => {
+          const pickers = players.filter(p => p.answers[qi] === ci).map(p => esc(p.name));
+          return `<div class="tile${rank === 0 ? ' top' : ''}" style="cursor: default;">
+            <span class="badge">${rank + 1}</span>
+            <span class="label">${esc(q.choices[ci])}
+              <span class="pickers">${pickers.length ? pickers.join(', ') : '—'}</span></span>
+            <span class="right">${POINTS[rank]}</span>
+          </div>`;
+        }).join('');
+        return `<div class="card">${head}<div class="board">${tiles}</div></div>`;
+      }).join('');
+
+      setTab(tab);
+    }
+  </script>
+</body>
+</html>
