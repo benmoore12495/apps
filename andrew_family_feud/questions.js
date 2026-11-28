@@ -24,7 +24,18 @@ const QUESTIONS = [
     choices: ["Karaoke", "Juggling", "Grilling a perfect steak", "Parallel parking", "Napping anywhere"] }
 ];
 
-const ANDREW_RANKING = [null, null, null, null, null, null, null, null, null, null];
+const ANDREW_RANKING = [
+  [1, 0, 3, 2, 4], // 1  Garlic parm, Buffalo, Lemon pepper, Honey BBQ, Teriyaki
+  [2, 0, 3, 1, 4], // 2  Golf, Football, Baseball, Basketball, Hockey
+  [0, 2, 1, 4, 3], // 3  Cheese, Pickles, Bacon, Fried egg, Onion rings
+  [2, 1, 4, 0, 3], // 4  Doritos, Sour Patch Kids, Twizzlers, Beef jerky, Sunflower seeds
+  [1, 2, 0, 4, 3], // 5  Marvel, Harry Potter, Star Wars, Lord of the Rings, Fast & Furious
+  [0, 2, 1, 4, 3], // 6  Beer, Old fashioned, Margarita, White Claw, Vodka soda
+  [1, 0, 3, 4, 2], // 7  DMV, Helping someone move, IKEA, Yard work, Grocery shopping
+  [4, 2, 3, 0, 1], // 8  Time travel, Teleportation, Reading minds, Flying, Invisibility
+  [0, 1, 2, 4, 3], // 9  Dog, Cat, Fish, Hamster, Lizard
+  [1, 0, 2, 3, 4]  // 10 Juggling, Karaoke, Steak, Parallel parking, Napping
+];
 
 // How many answers each player picks per question.
 const PICKS = 2;
