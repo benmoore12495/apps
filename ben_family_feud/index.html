@@ -25,7 +25,7 @@
     <div id="screen-name" class="screen active">
       <div class="logo">
         <div class="oval"><span class="ben">BEN</span><span class="feud">FAMILY FEUD</span></div>
-        <p class="subtitle">We surveyed 1 Ben. Pick the answer you think was his #1!</p>
+        <p class="subtitle">We surveyed 1 Ben. Pick the 2 answers you think he ranked highest!</p>
       </div>
       <div class="card">
         <label for="player-name">Your Name</label>
@@ -33,8 +33,9 @@
         <button class="btn" onclick="startGame()">Let's Play!</button>
         <div id="name-error" class="error"></div>
         <p class="muted center" style="margin-top: 4px;">
-          Ben ranked 5 answers for each question.<br>
-          His #1 = 5 pts, #2 = 4 pts … #5 = 1 pt.
+          Ben ranked 5 answers for each question. Pick 2 —<br>
+          you get points for both: his #1 = 5, #2 = 4 … #5 = 1.<br>
+          Best possible: 9 per question.
         </p>
       </div>
       <a href="results.html" class="btn secondary">Leaderboard</a>
@@ -47,7 +48,7 @@
       <div class="q-head">
         <div class="q-num" id="q-num">SURVEY SAYS…</div>
         <div class="q-body" id="q-body"></div>
-        <div class="q-hint">Which answer did Ben rank #1?</div>
+        <div class="q-hint" id="q-hint">Pick Ben's top 2 answers</div>
       </div>
       <div class="board" id="board"></div>
       <button class="btn secondary" id="back-btn" onclick="goBack()" style="margin-top: 20px;">← Previous question</button>
@@ -99,16 +100,15 @@
       if (!playerName) { err.textContent = 'Please enter your name to continue.'; return; }
 
       playerKey = keyFor(playerName);
-      answers = new Array(QUESTIONS.length).fill(null);
+      answers = QUESTIONS.map(() => []);
       current = 0;
 
       // Resume a half-finished game for the same name on this device.
       try {
-        const saved = JSON.parse(localStorage.getItem('ben_feud_progress') || 'null');
+        const saved = JSON.parse(localStorage.getItem('ben_feud_progress_v2') || 'null');
         if (saved && saved.key === playerKey && Array.isArray(saved.answers)) {
-          answers = saved.answers.slice(0, QUESTIONS.length);
-          while (answers.length < QUESTIONS.length) answers.push(null);
-          const next = answers.findIndex(a => a === null);
+          answers = QUESTIONS.map((_, i) => Array.isArray(saved.answers[i]) ? saved.answers[i] : []);
+          const next = answers.findIndex(a => a.length < PICKS);
           current = next === -1 ? QUESTIONS.length - 1 : next;
         }
       } catch (e) {}
@@ -123,13 +123,14 @@
       document.getElementById('progress-label').textContent = `Question ${current + 1} of ${total}`;
       document.getElementById('progress-fill').style.width = `${(current / total) * 100}%`;
       document.getElementById('q-body').textContent = q.q;
+      updateHint();
       document.getElementById('back-btn').style.display = current > 0 ? 'block' : 'none';
 
       const board = document.getElementById('board');
       board.innerHTML = '';
       q.choices.forEach((choice, i) => {
         const btn = document.createElement('button');
-        btn.className = 'tile' + (answers[current] === i ? ' selected' : '');
+        btn.className = 'tile' + (answers[current].includes(i) ? ' selected' : '');
         btn.innerHTML = `<span class="badge">${LETTERS[i]}</span><span class="label"></span>`;
         btn.querySelector('.label').textContent = choice;
         btn.onclick = () => pick(i);
@@ -139,32 +140,45 @@
 
     function save(done) {
       try {
-        localStorage.setItem('ben_feud_progress', JSON.stringify({ key: playerKey, answers }));
+        localStorage.setItem('ben_feud_progress_v2', JSON.stringify({ key: playerKey, answers }));
       } catch (e) {}
       if (!db) return;
-      const data = { name: playerName, answers: answers.map(a => a === null ? -1 : a), updatedAt: Date.now() };
+      // Firebase drops empty arrays, so store unanswered questions as [-1].
+      const data = { name: playerName, answers: answers.map(a => a.length ? a : [-1]), updatedAt: Date.now() };
       if (done) data.finished = true;
       db.ref(`${DB_ROOT}/players/${playerKey}`).update(data).catch(e => console.error('Save error:', e));
     }
 
-    function pick(i) {
-      answers[current] = i;
-      document.querySelectorAll('#board .tile').forEach((b, j) => {
-        b.classList.toggle('selected', j === i);
-        b.disabled = true;
-      });
-      const done = current === QUESTIONS.length - 1;
-      save(done);
+    function updateHint() {
+      const left = PICKS - answers[current].length;
+      document.getElementById('q-hint').textContent =
+        left === PICKS ? `Pick Ben's top ${PICKS} answers` : `Pick ${left} more`;
+    }
 
+    function pick(i) {
+      const sel = answers[current];
+      if (sel.length >= PICKS && !sel.includes(i)) return;
+      // Tap again to un-pick.
+      answers[current] = sel.includes(i) ? sel.filter(x => x !== i) : [...sel, i];
+      const done = answers[current].length === PICKS;
+      document.querySelectorAll('#board .tile').forEach((b, j) => {
+        b.classList.toggle('selected', answers[current].includes(j));
+        if (done) b.disabled = true;
+      });
+      updateHint();
+      if (!done) return;
+
+      const last = current === QUESTIONS.length - 1;
+      save(last);
       setTimeout(() => {
-        if (!done) {
+        if (!last) {
           current++;
           showQuestion();
         } else {
           document.getElementById('progress-fill').style.width = '100%';
           showScreen('screen-done');
         }
-      }, 450);
+      }, 500);
     }
 
     function goBack() {

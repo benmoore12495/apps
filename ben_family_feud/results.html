@@ -89,7 +89,7 @@
     function playerList() {
       return Object.values(state.players).map(p => ({
         name: p.name,
-        answers: Array.isArray(p.answers) ? p.answers : Object.values(p.answers || {}),
+        answers: QUESTIONS.map((_, qi) => picksOf(p, qi)),
         finished: !!p.finished
       }));
     }
@@ -114,16 +114,17 @@
       document.getElementById('view-results').style.display = 'block';
 
       // Score each player.
-      const maxScore = rankedCount * POINTS[0];
+      const maxScore = rankedCount * POINTS.slice(0, PICKS).reduce((a, b) => a + b, 0);
       const scored = players.map(p => {
         let score = 0, topHits = 0;
         QUESTIONS.forEach((_, qi) => {
           const r = rankingFor(qi);
-          const a = p.answers[qi];
-          if (!r || a == null || a < 0) return;
-          const rank = r.indexOf(a);
-          if (rank >= 0) score += POINTS[rank];
-          if (rank === 0) topHits++;
+          if (!r) return;
+          p.answers[qi].forEach(a => {
+            const rank = r.indexOf(a);
+            if (rank >= 0) score += POINTS[rank];
+            if (rank === 0) topHits++;
+          });
         });
         return { ...p, score, topHits };
       }).sort((a, b) => b.score - a.score || b.topHits - a.topHits || a.name.localeCompare(b.name));
@@ -146,7 +147,7 @@
         const head = `<div class="q-num">QUESTION ${qi + 1}</div><div class="q-body" style="font-size: 17px; margin-bottom: 12px;">${esc(q.q)}</div>`;
         if (!r) return `<div class="card">${head}<p class="muted">Ben hasn't ranked this one yet.</p></div>`;
         const tiles = r.map((ci, rank) => {
-          const pickers = players.filter(p => p.answers[qi] === ci).map(p => esc(p.name));
+          const pickers = players.filter(p => p.answers[qi].includes(ci)).map(p => esc(p.name));
           return `<div class="tile${rank === 0 ? ' top' : ''}" style="cursor: default;">
             <span class="badge">${rank + 1}</span>
             <span class="label">${esc(q.choices[ci])}

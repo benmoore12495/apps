@@ -164,7 +164,7 @@
       const players = Object.values(remote.players);
       document.getElementById('players').innerHTML = players.length
         ? players.map(p => {
-            const answered = (Array.isArray(p.answers) ? p.answers : Object.values(p.answers || {})).filter(a => a >= 0).length;
+            const answered = QUESTIONS.filter((_, qi) => picksOf(p, qi).length >= PICKS).length;
             return `<div class="lb-row"><span class="lb-name">${esc(p.name)}<small>${answered}/${QUESTIONS.length} answered</small></span>
               <span class="status-pill ${p.finished ? 'ok' : 'warn'}">${p.finished ? 'Done' : 'In progress'}</span></div>`;
           }).join('')
