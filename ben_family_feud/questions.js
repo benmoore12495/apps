@@ -1,7 +1,5 @@
 // Ben Family Feud — questions & config.
 // BEN_RANKING: for each question, the answer indexes in Ben's order (#1 first).
-// Leave a question as null until Ben ranks it; the host page can also set
-// rankings live (stored in Firebase, which overrides these defaults).
 
 const QUESTIONS = [
   { q: "Best Thanksgiving side dish?",
@@ -45,14 +43,4 @@ const PICKS = 2;
 // Points for picking Ben's #1, #2, #3, #4, #5 answer.
 const POINTS = [5, 4, 3, 2, 1];
 const LETTERS = ["A", "B", "C", "D", "E"];
-const HOST_PASSWORD = "ben";
-const DB_ROOT = "ben_feud";
 
-// A player's picks for question qi as an array of choice indexes
-// (handles Firebase turning arrays into objects and [-1] = unanswered).
-function picksOf(player, qi) {
-  const all = Array.isArray(player.answers) ? player.answers : Object.values(player.answers || {});
-  const v = all[qi];
-  const arr = Array.isArray(v) ? v : (v && typeof v === 'object') ? Object.values(v) : (v == null ? [] : [v]);
-  return arr.filter(x => typeof x === 'number' && x >= 0);
-}
