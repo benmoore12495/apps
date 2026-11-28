@@ -24,7 +24,18 @@ const QUESTIONS = [
     choices: ["Talk show host", "Bakery owner", "Travel blogger", "Dog walker", "Interior designer"] }
 ];
 
-const KIM_RANKING = [null, null, null, null, null, null, null, null, null, null];
+const KIM_RANKING = [
+  [1, 0, 3, 2, 4], // 1  Avocado toast, Eggs Benedict, Omelet, French toast, Chicken & waffles
+  [4, 3, 2, 1, 0], // 2  Catan, Cards Against Humanity, Scrabble, Uno, Monopoly
+  [1, 4, 0, 2, 3], // 3  Pop, Throwbacks, Country, Classic rock, Hip-hop
+  [2, 1, 3, 0, 4], // 4  Potato chips, Pretzels, Cheez-Its, Popcorn, Goldfish
+  [1, 0, 3, 2, 4], // 5  Paris, Hawaii, NYC, Disney World, Cancun
+  [0, 3, 2, 4, 1], // 6  Sunny and 75, Crisp fall day, Rainy day, Hot summer day, Snowy day
+  [0, 4, 2, 1, 3], // 7  Slow walkers, Bad drivers, Running late, Loud chewers, Reply-all
+  [1, 4, 3, 0, 2], // 8  Alfredo, Penne vodka, Mac & cheese, Spaghetti & meatballs, Lasagna
+  [3, 0, 4, 1, 2], // 9  Toy Story, Lion King, Beauty and the Beast, Frozen, Moana
+  [4, 2, 3, 0, 1]  // 10 Interior designer, Travel blogger, Dog walker, Talk show host, Bakery owner
+];
 
 // How many answers each player picks per question.
 const PICKS = 2;
