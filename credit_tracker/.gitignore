@@ -1,0 +1,8 @@
+data/raw/
+data/warehouse.duckdb
+__pycache__/
+*.pyc
+# clean tables are rebuilt from sources every run; only keep what can't be re-downloaded
+data/clean/*
+!data/clean/cmbs_loans_history.parquet
+!data/clean/cmbs_watchlist.parquet
