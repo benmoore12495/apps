@@ -115,10 +115,40 @@ Sources that only show current state (CMBS loan status) are appended to a commit
 
 If the committed data outgrows git, point `common.py`'s `CLEAN`/`MARTS` at an S3/R2/GCS bucket or MotherDuck. The table layout stays the same.
 
+## Acquisition screen (private, local only)
+
+The goal: find businesses that are cheap because their **balance sheet** is stressed, not their **operation**.
+A business whose variable-rate SBA payment jumped is worth more to a buyer with clean financing than to its owner.
+A business in a weak industry is not a bargain, because those problems come with it. `build_opportunities` produces:
+
+| Table (gitignored) | What it is |
+|---|---|
+| `opp_offmarket` | Active SBA borrowers with ≥$50K loans and ≥15% still owed, scored on financial distress (PD, payment shock, weighted by balance owed) and operational quality (the industry's historical Georgia charge-off rate, years survived). Includes an estimate of what's still owed: the lender's lien is the practical price floor unless it agrees to a short sale. |
+| `opp_listing_matches` | Business-for-sale listings in the target area, each matched to up to 3 SBA borrowers that could be the seller: same city, industry similarity, price vs loan size, or a name/franchise appearing in the listing. Listings are usually anonymized, so treat these as leads to confirm with the broker. |
+| `opp_listings_target` | Target-area listings ranked by asking price ÷ cash flow (main-street norm is ~2–3.5× SDE). |
+
+Open it at `site/private/index.html` after `python -m tracker all`. **Never commit it**: this repo is public, and the
+page lists named private businesses next to model scores built from public records. Those scores are screening
+estimates, not facts about any business.
+
+### Getting listings in (`data/inbox/listings/`, gitignored)
+
+BizBuySell, BizQuest and BusinessesForSale have **no public API**, and their terms restrict scraping, so the pipeline only reads files:
+
+- **Free:** create saved-search email alerts on BizBuySell, BizQuest and LoopNet (Cobb, Douglas and Paulding counties, GA) and save the
+  alert emails (`.eml`/`.html`) into the folder. The parser pulls URL, title, city/county, asking price, cash flow and revenue.
+  It was tested on synthetic samples; check it against your first real alert.
+- **Paid aggregators** (any CSV/XLSX export loads; column names are matched loosely):
+  **SMB Listings** (smblistings.ai: free tier 100 listings/mo, Pro ~$199/mo for 10K/mo with an API and CSV export, per a third-party directory; verify on their site),
+  **Kumo** (withkumo.com: aggregates broker listings; saved-search CSV export).
+  An API connector can be added once you have a key and their docs.
+- **Closed-deal comps for valuation:** BIZCOMPS and DealStats (BVR) sell small-business transaction data (day pass or subscription).
+
 ## Roadmap
 
 1. **Freddie Mac loan-level data:** train a proper mortgage default model on ZIP3 300 and score the HMDA vintages with it.
 2. **RentCast listings** as the home unit table, plus weekly snapshots to track listings that sit, get price cuts, or are withdrawn.
 3. **Cobb delinquent tax list:** parse the PDF into a parcel-level table.
 4. **History snapshots** of `sb_units` and `zip_housing`, so we can backtest which signals led.
-5. **Business-level public signals:** Georgia Secretary of State dissolutions, N.D. Ga bankruptcy filings (CourtListener) and WARN notices, matched to SBA borrowers by name and address.
+5. **SMB Listings API connector** once a key is available; daily listing snapshots to catch price cuts and relistings.
+6. **Business-level public signals:** Georgia Secretary of State dissolutions, N.D. Ga bankruptcy filings (CourtListener) and WARN notices, matched to SBA borrowers by name and address.

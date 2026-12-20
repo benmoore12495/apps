@@ -50,10 +50,10 @@ def _series(keys, since="2015-01-01", monthly=True):
             for k, g in s.groupby("key")}
 
 
-def payload() -> dict:
+def payload(private: bool = False) -> dict:
     ind = load("indicators", MARTS)
     p = {"generated": dt.datetime.now().strftime("%Y-%m-%d %H:%M UTC"), "region": CFG["region_name"],
-         "indicators": _records(ind.sort_values(["segment", "label"]))}
+         "indicators": _records(ind.sort_values(["segment", "label"])), "private": private}
     p["spark"] = _series(list(ind["key"]), since="2016-01-01")
     p["rates"] = _series(["mortgage30", "prime", "ust10"], since="2018-01-01")
     p["dq"] = _series([f"dq90_{f}" for f in CFG["counties"]] + [f"dq3089_{f}" for f in CFG["counties"]], since="2008-01-01")
@@ -83,6 +83,18 @@ def payload() -> dict:
         p["sb_recent_chgoffs"] = _records(co.sort_values("ChargeOffDate", ascending=False),
                                           ["BorrName", "BorrCity", "NaicsDescription", "GrossApproval", "ApprovalDate",
                                            "ChargeOffDate", "GrossChargeOffAmount", "InitialInterestRate"], n=25)
+    if exists("sb_units", MARTS) and not private:
+        # public build: no business names next to default scores -- aggregate by industry instead
+        p.pop("sb_top", None); p.pop("sb_recent_chgoffs", None)
+        sb = load("sb_units", MARTS)
+        g = sb.groupby("NaicsDescription").agg(loans=("GrossApproval", "size"), approved=("GrossApproval", "sum"),
+                                               variable_share=("FixedorVariableInterestInd", lambda s: (s == "V").mean()),
+                                               median_shock=("payment_shock_pct", "median"), mean_pd=("pd_4y_base", "mean"))
+        p["sb_by_industry"] = _records(g[g["loans"] >= 5].sort_values("mean_pd", ascending=False).reset_index(), n=30)
+    if private:
+        for t, n in (("opp_offmarket", 60), ("opp_listing_matches", 100), ("opp_listings_target", 100)):
+            if exists(t, MARTS):
+                p[t] = _records(load(t, MARTS), n=n)
     if exists("cre_units", MARTS):
         c_all = load("cre_units", MARTS)
         c = c_all[~c_all["resolved"]]
@@ -118,11 +130,12 @@ def payload() -> dict:
 
 
 def run():
-    SITE.mkdir(exist_ok=True)
-    data = json.dumps(payload(), default=str).replace("</", "<\\/")
-    html = TEMPLATE.replace("__DATA__", data)
-    (SITE / "index.html").write_text(html)
-    print(f"wrote {SITE / 'index.html'}")
+    """site/index.html: public-safe (committed). site/private/index.html: names + opportunities (gitignored)."""
+    for private, out in ((False, SITE / "index.html"), (True, SITE / "private" / "index.html")):
+        out.parent.mkdir(parents=True, exist_ok=True)
+        data = json.dumps(payload(private), default=str).replace("</", "<\\/")
+        out.write_text(TEMPLATE.replace("__DATA__", data))
+        print(f"wrote {out}")
 
 
 TEMPLATE = r"""<!DOCTYPE html>
@@ -190,8 +203,20 @@ variable SBA loans feel prime-rate changes immediately; <b>commercial property</
 <h2>Small businesses</h2>
 <div class="tiles" id="sb-tiles"></div>
 <div class="card"><h3>SBA loans charged off per quarter, target ZIPs</h3><p class="note">Realized defaults from the SBA FOIA file (borrower level).</p><div id="chg"></div></div>
-<div class="card"><h3>Highest modelled default risk: active SBA loans in target ZIPs</h3><p class="note" id="sb-note"></p><div class="scroll"><table id="sb"></table></div></div>
-<div class="card"><h3>Most recent charge-offs</h3><div class="scroll"><table id="sbco"></table></div></div>
+<div class="card"><h3 id="sb-title">Highest modelled default risk: active SBA loans in target ZIPs</h3><p class="note" id="sb-note"></p><div class="scroll"><table id="sb"></table></div></div>
+<div class="card" id="sbco-card"><h3>Most recent charge-offs</h3><div class="scroll"><table id="sbco"></table></div></div>
+<div id="opp" style="display:none">
+<h2>Acquisition screen (private)</h2>
+<div class="card note"><b>What this looks for:</b> businesses with a sound operation but a strained balance sheet. Distress caused by
+a loan payment that jumped with prime is fixable by a buyer with clean financing; distress from a weak industry or bad operations transfers to you.
+<b>Financial distress</b> = modelled default risk + payment shock, weighted by how much is still owed. <b>Operational quality</b> = low historical
+charge-off rate for the industry + years survived. <b>Owed now</b> is a rough price floor: the SBA lender holds a lien and must be paid off or agree to a short sale.
+These are screens built from public records, not verified facts about any business. Use them to decide whom to research or contact, nothing more.</div>
+<div class="card"><h3>Off-market candidates: active SBA borrowers, ranked</h3><div class="scroll"><table id="opp-off"></table></div></div>
+<div class="card"><h3>Listings that may belong to a stressed SBA borrower</h3><p class="note">Listings are usually anonymized, so these are <i>candidates</i>
+matched on city, industry and size (an acquisition loan typically funds ~70-90% of the price). A franchise or business name appearing in the listing is a strong match. Confirm with the broker.</p><div class="scroll"><table id="opp-match"></table></div></div>
+<div class="card"><h3>Target-area listings, cheapest by price ÷ cash flow</h3><p class="note">Main-street businesses typically sell at ~2-3.5× SDE. Under 2× is either a bargain or a problem.</p><div class="scroll"><table id="opp-list"></table></div></div>
+</div>
 
 <h2>Commercial real estate</h2>
 <div class="tiles" id="cre-tiles"></div>
@@ -292,9 +317,11 @@ function drawStatic(){
   [s.prime_now+'%','prime rate now'],[fmt.pct(s.share_shock_10,0),'of variable loans paying 10%+ more than at origination'],[fmt.num(s.expected_defaults,0),'expected charge-offs over 4 yrs (model)']];
   const el=$('sb-tiles');el.replaceChildren();tiles.forEach(([v,l])=>{const d=document.createElement('div');d.className='tile';const a=document.createElement('div');a.className='v';a.textContent=v;const b=document.createElement('div');b.className='l';b.textContent=l;d.append(a,b);el.append(d)});
   $('sb-note').textContent=`Logistic model trained on ${fmt.int(mo.n_train)} Georgia SBA loans approved ${mo.train_window} (outcome: ${mo.outcome}; base rate ${fmt.pct(mo.base_rate)}). Holdout AUC ${mo.auc_holdout}, which is good at ranking risk. Stress = prime +1 pt & unemployment +1 pt. Payment shock = estimated payment now vs at origination (variable loans reset with prime).`;
-  table($('sb'),[['Borrower',r=>r.BorrName],['City',r=>r.BorrCity],['Industry',r=>r.NaicsDescription],['Lender',r=>r.BankName],['Amount',r=>fmt.usd(r.GrossApproval),1],['Approved',r=>r.ApprovalDate],['Type',r=>r.FixedorVariableInterestInd==='V'?'Variable':'Fixed'],
+  if(!D.private){$('sb-title').textContent='Default risk by industry: active SBA loans in target ZIPs';$('sbco-card').style.display='none';
+   table($('sb'),[['Industry',r=>r.NaicsDescription],['Active loans',r=>r.loans,1],['Approved',r=>fmt.usd(r.approved),1],['Variable share',r=>fmt.pct(r.variable_share,0),1],['Median pmt shock',r=>fmt.pct(r.median_shock,0),1],['Avg 4-yr PD',r=>fmt.pct(r.mean_pd),1]],D.sb_by_industry||[]);}
+  else table($('sb'),[['Borrower',r=>r.BorrName],['City',r=>r.BorrCity],['Industry',r=>r.NaicsDescription],['Lender',r=>r.BankName],['Amount',r=>fmt.usd(r.GrossApproval),1],['Approved',r=>r.ApprovalDate],['Type',r=>r.FixedorVariableInterestInd==='V'?'Variable':'Fixed'],
    ['Rate then → now',r=>fmt.num(r.InitialInterestRate,2)+' → '+fmt.num(r.rate_now_est,2),1],['Pmt shock',r=>fmt.pct(r.payment_shock_pct,0),1],['PD base',r=>fmt.pct(r.pd_4y_base),1],['PD stress',r=>fmt.pct(r.pd_4y_stress),1]],D.sb_top);
-  table($('sbco'),[['Borrower',r=>r.BorrName],['City',r=>r.BorrCity],['Industry',r=>r.NaicsDescription],['Amount',r=>fmt.usd(r.GrossApproval),1],['Approved',r=>r.ApprovalDate],['Charged off',r=>r.ChargeOffDate],['Loss',r=>fmt.usd(r.GrossChargeOffAmount),1]],D.sb_recent_chgoffs);}
+  if(D.private)table($('sbco'),[['Borrower',r=>r.BorrName],['City',r=>r.BorrCity],['Industry',r=>r.NaicsDescription],['Amount',r=>fmt.usd(r.GrossApproval),1],['Approved',r=>r.ApprovalDate],['Charged off',r=>r.ChargeOffDate],['Loss',r=>fmt.usd(r.GrossChargeOffAmount),1]],D.sb_recent_chgoffs);}
  if(D.cre_summary){const s=D.cre_summary;const tiles=[[fmt.int(s.n),'CMBS-financed properties'],[fmt.usd(s.balance),'loan balance (allocated)'],[fmt.int(s.n_delinquent)+' / '+fmt.usd(s.delinquent_bal),'delinquent (count / balance)'],
   [fmt.int(s.n_special),'in special servicing'],[fmt.usd(s.maturing_24m_bal),'maturing within 24 months'],[fmt.int(s.refi_wall_n)+' / '+fmt.usd(s.refi_wall_bal),'maturing within 24 months and refi doesn’t work']];
   const el=$('cre-tiles');el.replaceChildren();tiles.forEach(([v,l])=>{const d=document.createElement('div');d.className='tile';const a=document.createElement('div');a.className='v';a.textContent=v;const b=document.createElement('div');b.className='l';b.textContent=l;d.append(a,b);el.append(d)});
@@ -302,6 +329,17 @@ function drawStatic(){
    ['Note → refi rate',r=>fmt.num(r.note_rate_pct,2)+' → '+fmt.num(r.refi_rate,2),1],['DSCR at refi',r=>fmt.num(r.dscr_at_refi,2),1],['Debt yield',r=>fmt.pct(r.debt_yield),1],
    ['Occupancy then → now',r=>fmt.num(r.physicalOccupancySecuritization_pct,0)+' → '+fmt.num(r.mostRecentPhysicalOccupancy_pct,0),1],['NOI vs UW',r=>fmt.pct(r.noi_change_vs_uw,0),1],['Status',r=>r.payment_status],['Flags',r=>r.risk_flags]],D.cre);
   table($('cretype'),[['Type',r=>r.property_type],['Properties',r=>r.n,1],['Balance',r=>fmt.usd(r.balance),1],['Median DSCR at refi',r=>fmt.num(r.median_dscr_refi,2),1],['Median occupancy',r=>fmt.num(r.median_occ,0)+'%',1]],s.by_type);}
+ if(D.private){$('opp').style.display='block';
+  table($('opp-off'),[['Business',r=>r.BorrName],['Address',r=>r.BorrStreet+', '+r.BorrCity],['Industry',r=>r.NaicsDescription],['Lender',r=>r.BankName],
+   ['Loan',r=>fmt.usd(r.GrossApproval),1],['Owed now (est.)',r=>fmt.usd(r.est_balance_now),1],['Yrs',r=>fmt.num(r.loan_age_years,1),1],['Pmt shock',r=>fmt.pct(r.payment_shock_pct,0),1],
+   ['Industry loss rate',r=>fmt.pct(r.industry_chgoff_rate),1],['Distress',r=>fmt.int(r.financial_distress),1],['Quality',r=>fmt.int(r.operational_quality),1],['Type',r=>r.distress_type],['Score',r=>fmt.num(r.opportunity_score,0),1]],D.opp_offmarket||[]);
+  const ml=D.opp_listing_matches||[];if(!ml.length){$('opp-match').textContent='No listings loaded yet: drop CSV exports or alert emails into data/inbox/listings/ and rerun.';}
+  else table($('opp-match'),[['Listing',r=>{const a=document.createElement('a');a.textContent=r.listing_title||'(untitled)';if(/^https?:/.test(r.listing_url||''))a.href=r.listing_url;a.target='_blank';a.rel='noopener noreferrer';return a}],
+   ['City',r=>r.listing_city],['Asking',r=>fmt.usd(r.asking_price),1],['Cash flow',r=>fmt.usd(r.cash_flow),1],['Possible borrower',r=>r.BorrName],['Industry',r=>r.NaicsDescription],
+   ['Owed (est.)',r=>fmt.usd(r.est_balance_now),1],['Pmt shock',r=>fmt.pct(r.payment_shock_pct,0),1],['Match',r=>fmt.num(r.match_score,2),1],['Basis',r=>r.match_basis]],ml);
+  const lt=D.opp_listings_target||[];if(!lt.length){$('opp-list').textContent='No listings loaded yet.';}
+  else table($('opp-list'),[['Listing',r=>{const a=document.createElement('a');a.textContent=r.title||'(untitled)';if(/^https?:/.test(r.url||''))a.href=r.url;a.target='_blank';a.rel='noopener noreferrer';return a}],['City',r=>r.city||r.county],
+   ['Category',r=>r.category],['Asking',r=>fmt.usd(r.asking_price),1],['Cash flow',r=>fmt.usd(r.cash_flow),1],['Revenue',r=>fmt.usd(r.revenue),1],['Price ÷ CF',r=>fmt.num(r.price_to_cash_flow,2),1],['Source',r=>r.source]],lt);}
  const src=[['Rates','Freddie Mac PMMS (weekly); Federal Reserve H.15 (prime, fed funds, Treasuries). Optional: FRED (with a free API key) for bank delinquency rates and GA claims.'],
   ['Mortgage delinquency','CFPB/FHFA National Mortgage Database: county 30-89 and 90+ day rates, monthly since 2008, ~2-quarter lag.'],
   ['Home originations','FFIEC HMDA loan-level data (tract, rate, LTV, DTI, FHA), annual, ~6-month lag.'],

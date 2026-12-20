@@ -6,7 +6,7 @@ import sys
 import time
 import traceback
 
-SOURCES = ["rates", "bls", "cfpb_nmdb", "realtor", "hmda", "sba", "fdic", "evictions", "cmbs", "paid_listings"]
+SOURCES = ["rates", "bls", "cfpb_nmdb", "realtor", "hmda", "sba", "fdic", "evictions", "cmbs", "paid_listings", "listings"]
 
 
 def extract(only, cmbs_mode):

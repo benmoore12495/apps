@@ -20,6 +20,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import re
 
 import duckdb
 import numpy as np
@@ -502,6 +503,155 @@ def build_indicators():
     save(pd.concat(series, ignore_index=True), "indicator_series", MARTS)
 
 
+# ----------------------------------------------------------------------------- acquisition screen
+# Words that mean the same industry in listing-speak vs NAICS-speak.
+INDUSTRY_SYNONYMS = {
+    "salon": "beauty", "barber": "beauty", "spa": "beauty", "nail": "beauty",
+    "restaurant": "food", "cafe": "food", "pizza": "food", "bakery": "food", "eating": "food", "bar": "food",
+    "catering": "food", "pub": "food", "tavern": "food", "taverns": "food", "bars": "food", "grill": "food", "snack": "food", "coffee": "food", "drinking": "food",
+    "daycare": "childcare", "child": "childcare", "preschool": "childcare",
+    "trucking": "freight", "truckload": "freight", "logistics": "freight", "transportation": "freight",
+    "hvac": "hvac", "heating": "hvac", "conditioning": "hvac", "plumbing": "hvac",
+    "laundromat": "laundry", "laundries": "laundry", "drycleaners": "laundry", "dry": "laundry",
+    "landscaping": "landscape", "lawn": "landscape", "auto": "automotive", "automotive": "automotive",
+    "car": "automotive", "repair": "repair", "dental": "dental", "dentists": "dental",
+    "chiropractors": "chiro", "chiropractic": "chiro", "fitness": "fitness", "gym": "fitness",
+    "physical": "fitness", "cleaning": "cleaning", "janitorial": "cleaning", "janitor": "cleaning",
+    "accountants": "accounting", "accounting": "accounting", "cpa": "accounting", "tax": "accounting",
+    "insurance": "insurance", "liquor": "liquor", "convenience": "cstore", "gas": "cstore",
+    "pharmacy": "pharmacy", "pharmacies": "pharmacy", "veterinary": "vet", "pet": "pet",
+    "hotel": "lodging", "motel": "lodging", "roofing": "construction", "contractors": "construction",
+    "construction": "construction", "remodeling": "construction", "home": "home", "health": "health",
+    "staffing": "staffing", "employment": "staffing", "printing": "printing", "sign": "printing",
+    "franchise": "", "business": "", "services": "", "service": "", "for": "", "sale": "", "and": "",
+    "other": "", "all": "", "the": "", "of": "", "in": "", "established": "", "profitable": "",
+}
+
+
+def _itokens(text) -> set:
+    toks = re.findall(r"[a-z]+", str(text or "").lower())
+    out = set()
+    for t in toks:
+        t2 = INDUSTRY_SYNONYMS.get(t, t.rstrip("s") if len(t) > 4 else t)
+        if t2 and len(t2) > 2:
+            out.add(t2)
+    return out
+
+
+def build_opportunities():
+    """Find businesses that may be cheap because the CAPITAL STRUCTURE is stressed, not the operation.
+
+    First principles: a business with good unit economics but a loan whose payment jumped (variable
+    rate) or that was over-levered is worth more to a buyer with clean financing than to its current
+    owner. Distress from a dying industry or bad operations is not an opportunity: it transfers to you.
+    So we score: (a) financial distress (model PD, payment shock), (b) operational resilience
+    (industry's historical charge-off rate is LOW, business has survived several years), and
+    (c) a rough price floor = what's still owed to the lender (they must be paid or agree to a short sale).
+    Output is LOCAL ONLY (gitignored): it names private businesses.
+    """
+    if not exists("sb_units", MARTS):
+        return
+    sb = load("sb_units", MARTS)
+    ga = load("sba_loans_ga")
+    res = ga[ga["LoanStatus"].isin(["PIF", "CHGOFF"])].copy()
+    res["n4"] = res["NaicsCode"].astype(str).str[:4]
+    res["n2"] = res["NaicsCode"].astype(str).str[:2]
+    r4 = res.groupby("n4")["LoanStatus"].agg(lambda s: (s == "CHGOFF").mean()).where(res.groupby("n4").size() >= 25)
+    r2 = res.groupby("n2")["LoanStatus"].agg(lambda s: (s == "CHGOFF").mean())
+    sb["n4"] = sb["NaicsCode"].astype(str).str[:4]
+    sb["n2"] = sb["NaicsCode"].astype(str).str[:2]
+    sb["industry_chgoff_rate"] = sb["n4"].map(r4).fillna(sb["n2"].map(r2))
+    # remaining balance (approx): amortise original amount at current est. rate over the term
+    rate = sb["rate_now_est"].fillna(sb["InitialInterestRate"]).fillna(8.0) / 1200
+    n = sb["TermInMonths"].clip(lower=12).fillna(120)
+    k = (sb["loan_age_years"] * 12).clip(lower=0)
+    with np.errstate(over="ignore", invalid="ignore"):
+        frac = ((1 + rate) ** n - (1 + rate) ** k) / ((1 + rate) ** n - 1)
+    sb["est_balance_now"] = (sb["GrossApproval"] * frac.clip(0, 1)).where(k < n, 0.0)
+    pr = lambda s: s.rank(pct=True)
+    sb["remaining_share"] = (sb["est_balance_now"] / sb["GrossApproval"]).clip(0, 1)
+    # a loan that is mostly repaid isn't pressuring the owner, however high its rate went
+    sb["financial_distress"] = ((0.6 * pr(sb["pd_4y_base"]) + 0.4 * pr(sb["payment_shock_pct"].fillna(0)))
+                                * (0.4 + 0.6 * sb["remaining_share"])) * 100
+    sb["operational_quality"] = (0.6 * (1 - pr(sb["industry_chgoff_rate"].fillna(sb["industry_chgoff_rate"].median())))
+                                 + 0.4 * pr(sb["loan_age_years"].clip(upper=10))) * 100
+    sb["distress_type"] = np.where((sb["payment_shock_pct"] >= 0.10) & (sb["operational_quality"] >= 50),
+                                   "rate-driven (fixable with new financing)",
+                                   np.where(sb["financial_distress"] >= 70, "operational / industry", "low distress"))
+    sb["opportunity_score"] = (0.55 * sb["financial_distress"] + 0.45 * sb["operational_quality"]).round(1)
+    cols = ["BorrName", "BorrStreet", "BorrCity", "BorrZip5", "place", "NaicsDescription", "BusinessType",
+            "BankName", "GrossApproval", "est_balance_now", "remaining_share", "ApprovalDate", "loan_age_years",
+            "FixedorVariableInterestInd", "InitialInterestRate", "rate_now_est", "payment_shock_pct",
+            "pd_4y_base", "industry_chgoff_rate", "JobsSupported", "FranchiseName",
+            "financial_distress", "operational_quality", "distress_type", "opportunity_score"]
+    off = sb[(sb["GrossApproval"] >= 50_000) & (sb["remaining_share"] >= 0.15)][[c for c in cols if c in sb]]  # micro loans say little about the business
+    save(off.sort_values("opportunity_score", ascending=False), "opp_offmarket", MARTS)
+
+    # ---- listings: cheap screen + probabilistic match to SBA borrowers
+    if not exists("listings"):
+        log.info("no listings loaded; skipping listing match")
+        return
+    L = load("listings")
+    L = L[L["in_target_area"]].reset_index(drop=True)
+    if L.empty:
+        return
+    L["ltokens"] = (L["title"].fillna("") + " " + L["category"].fillna("")).map(_itokens)
+    sb_all = sb.copy()
+    sb_all["city_norm"] = sb_all["BorrCity"].str.lower().str.strip()
+    sb_all["itok"] = sb_all["NaicsDescription"].map(_itokens)
+    # name tokens that are distinctive: drop any word that appears in industry vocabulary
+    vocab = set(re.findall(r"[a-z]+", " ".join(ga["NaicsDescription"].dropna().unique()).lower())) | set(INDUSTRY_SYNONYMS) | {
+        "group", "enterprises", "enterprise", "holdings", "company", "ventures", "solutions", "partners", "academy",
+        "center", "shop", "llc", "corp", "georgia", "atlanta", "marietta", "smyrna", "austell", "kennesaw", "acworth",
+        "douglasville", "mableton", "cobb", "express", "premier", "quality", "best", "first", "american"}
+    sb_all["name_tok"] = sb_all["BorrName"].fillna("").str.lower().str.findall(r"[a-z]{4,}") \
+        .map(lambda t: {w for w in t if w not in vocab})
+    sb_all["fr_tok"] = sb_all["FranchiseName"].fillna("").str.lower().str.findall(r"[a-z]{4,}").map(set)
+    matches = []
+    for _, l in L.iterrows():
+        cand = sb_all
+        if pd.notna(l.get("city_norm")) and l["city_norm"]:
+            cand = cand[cand["city_norm"] == l["city_norm"]]
+        elif pd.notna(l.get("zip5")):
+            cand = cand[cand["BorrZip5"] == l["zip5"]]
+        if pd.notna(l.get("listed_date")):
+            cand = cand[cand["ApprovalDate"] < l["listed_date"]]
+        if cand.empty:
+            continue
+        lt = l["ltokens"]
+        text_tok = set(re.findall(r"[a-z]{4,}", f"{l.get('title','')} {l.get('description','')}".lower()))
+        ind = cand["itok"].map(lambda t: len(t & lt) / max(1, min(len(t), len(lt))) if lt else 0)
+        # a name hit needs the franchise brand, or every distinctive word of the borrower's name, in the listing
+        name = cand.apply(lambda r: 1.0 if (r["fr_tok"] and r["fr_tok"] <= text_tok) or
+                          (r["name_tok"] and r["name_tok"] <= text_tok) else 0.0, axis=1)
+        if pd.notna(l.get("asking_price")) and l["asking_price"] > 0:
+            ratio = l["asking_price"] / cand["GrossApproval"]
+            size = np.exp(-np.abs(np.log(ratio / 1.4)))  # acquisition loans fund ~70-90% of price
+        else:
+            size = pd.Series(0.5, index=cand.index)
+        score = (0.55 * ind + 0.25 * size + 0.20 * (cand["financial_distress"] / 100)).where(name == 0, 0.95)
+        top = cand.assign(match_score=score, industry_sim=ind, size_fit=size, name_hit=name) \
+            .nlargest(3, "match_score")
+        keep = (top["match_score"] >= 0.5) & ((top["size_fit"] >= 0.25) | (top["name_hit"] > 0))
+        for _, c in top[keep].iterrows():
+            matches.append({
+                "listing_title": l.get("title"), "listing_url": l.get("url"), "listing_city": l.get("city"),
+                "listing_category": l.get("category"), "asking_price": l.get("asking_price"),
+                "cash_flow": l.get("cash_flow"), "revenue": l.get("revenue"),
+                "price_to_cash_flow": l.get("price_to_cash_flow"), "listed_date": l.get("listed_date"),
+                "BorrName": c["BorrName"], "BorrStreet": c["BorrStreet"], "NaicsDescription": c["NaicsDescription"],
+                "GrossApproval": c["GrossApproval"], "ApprovalDate": c["ApprovalDate"], "est_balance_now": c["est_balance_now"],
+                "payment_shock_pct": c["payment_shock_pct"], "pd_4y_base": c["pd_4y_base"],
+                "distress_type": c["distress_type"], "match_score": round(float(c["match_score"]), 3),
+                "match_basis": "name/franchise in listing" if c["name_hit"] else
+                               f"same city; industry sim {c['industry_sim']:.2f}; size fit {c['size_fit']:.2f}",
+                "price_vs_loan_owed": (l.get("asking_price") or np.nan) / c["est_balance_now"] if c["est_balance_now"] else np.nan,
+            })
+    save(pd.DataFrame(matches), "opp_listing_matches", MARTS)
+    cheap = L.assign(cheap_rank=L["price_to_cash_flow"].rank()).sort_values("price_to_cash_flow")
+    save(cheap.drop(columns=["ltokens"]), "opp_listings_target", MARTS)
+
+
 def build_warehouse():
     """A DuckDB file with a view per parquet table, for ad-hoc SQL."""
     db = duckdb.connect(str(DATA / "warehouse.duckdb"))
@@ -514,7 +664,7 @@ def build_warehouse():
 
 def run():
     for step in (build_small_business, build_cre, build_homes, build_zip_housing,
-                 build_mortgage_forecast, build_indicators, build_warehouse):
+                 build_mortgage_forecast, build_indicators, build_opportunities, build_warehouse):
         try:
             step()
         except Exception:  # noqa: BLE001
