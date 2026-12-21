@@ -1,0 +1,46 @@
+# Geography of interest. Everything downstream filters on this file.
+region_name: "West Cobb / South Cobb / Douglas (Smyrna - Marietta - Austell)"
+
+counties:            # 5-digit FIPS -> name
+  "13067": Cobb
+  "13097": Douglas
+
+benchmark_counties:  # used for context / panel models
+  "13121": Fulton
+  "13089": DeKalb
+  "13135": Gwinnett
+  "13063": Clayton
+  "13223": Paulding
+
+state_fips: "13"
+state_abbr: GA
+msa_name_contains: "Atlanta-Sandy Springs"
+
+# ZIPs mapped to a friendly place name. Unit-level sources (SBA, CMBS, listings)
+# are filtered to these.
+zips:
+  "30080": Smyrna
+  "30082": Smyrna
+  "30339": Vinings
+  "30126": Mableton
+  "30060": Marietta
+  "30062": Marietta
+  "30064": Marietta
+  "30066": Marietta
+  "30067": Marietta
+  "30068": Marietta
+  "30008": Marietta
+  "30106": Austell
+  "30168": Austell
+  "30127": Powder Springs
+  "30144": Kennesaw
+  "30152": Kennesaw
+  "30101": Acworth
+  "30102": Acworth
+  "30122": Lithia Springs
+  "30134": Douglasville
+  "30135": Douglasville
+
+# Contact string required by SEC EDGAR's fair-access policy. Override with the
+# SEC_USER_AGENT env var (use a real email you control).
+sec_user_agent_default: "credit-stress-tracker research-bot"

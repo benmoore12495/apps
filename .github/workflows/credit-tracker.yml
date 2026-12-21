@@ -1,0 +1,49 @@
+name: credit-tracker refresh
+
+on:
+  schedule:
+    - cron: "17 11 * * 4"   # Thursdays 11:17 UTC (after Freddie Mac PMMS + Realtor/Redfin updates)
+  workflow_dispatch:
+    inputs:
+      cmbs_mode:
+        description: "CMBS mode: auto | discover | track"
+        default: auto
+
+permissions:
+  contents: write
+
+concurrency: credit-tracker
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: credit_tracker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: credit_tracker/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Extract, build, report
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}      # "Your Name your@email.com" (SEC requires contact info)
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}          # optional, free
+          BLS_API_KEY: ${{ secrets.BLS_API_KEY }}            # optional, free
+          RENTCAST_API_KEY: ${{ secrets.RENTCAST_API_KEY }}  # optional, paid
+          ATTOM_API_KEY: ${{ secrets.ATTOM_API_KEY }}        # optional, paid
+        run: |
+          python -m tracker extract --cmbs-mode "${{ github.event.inputs.cmbs_mode || 'auto' }}" || true
+          python -m tracker build
+          python -m tracker report
+      - name: Commit refreshed data + dashboard
+        run: |
+          git config user.name "credit-tracker-bot"
+          git config user.email "credit-tracker-bot@users.noreply.github.com"
+          git add -A data/marts data/clean site
+          git diff --cached --quiet || git commit -m "credit-tracker: data refresh $(date -u +%F)"
+          git push

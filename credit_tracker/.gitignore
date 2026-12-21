@@ -1,0 +1,14 @@
+data/raw/
+data/warehouse.duckdb
+__pycache__/
+*.pyc
+# clean tables are rebuilt from sources every run; only keep what can't be re-downloaded
+data/clean/*
+!data/clean/cmbs_loans_history.parquet
+!data/clean/cmbs_watchlist.parquet
+# Named-business tables stay LOCAL ONLY. This repo is public; never publish names next to default scores.
+data/marts/sb_units.parquet
+data/marts/sb_resolved.parquet
+data/marts/opp_*.parquet
+data/inbox/
+site/private/

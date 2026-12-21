@@ -1,0 +1,57 @@
+{
+  "auc_holdout": 0.862,
+  "n_train": 18786,
+  "base_rate": 0.02347492813797509,
+  "outcome": "charged off within 4 years of approval",
+  "train_window": "2010 to 2022-09-30",
+  "sba_as_of": "2026-09-30",
+  "prime_now": 7.25,
+  "calibration_by_quintile": [
+    {
+      "q": 0,
+      "pred": 0.0003,
+      "actual": 0.0
+    },
+    {
+      "q": 1,
+      "pred": 0.0017,
+      "actual": 0.0011
+    },
+    {
+      "q": 2,
+      "pred": 0.0088,
+      "actual": 0.0075
+    },
+    {
+      "q": 3,
+      "pred": 0.0256,
+      "actual": 0.0202
+    },
+    {
+      "q": 4,
+      "pred": 0.0855,
+      "actual": 0.0883
+    }
+  ],
+  "top_risk_drivers": {
+    "cat__naics2_51": 0.238,
+    "num__guaranty_share": 0.341,
+    "cat__processing_Small Loan Advantage Initiative": 0.384,
+    "cat__business_age_New Business or 2 years or less": 0.546,
+    "cat__naics2_49": 0.599,
+    "num__rate_spread": 0.613,
+    "cat__business_age_NA": 0.706,
+    "num__is_504": 1.082
+  },
+  "top_protective": {
+    "num__term_years": -1.775,
+    "cat__processing_SBA Express Program": -0.683,
+    "cat__business_age_Change of Ownership": -0.601,
+    "cat__naics2_11": -0.581,
+    "cat__naics2_infrequent_sklearn": -0.41,
+    "cat__naics2_32": -0.4,
+    "num__log_amount": -0.394,
+    "cat__business_age_Unanswered": -0.378
+  },
+  "n_active_target": 1249
+}
