@@ -104,7 +104,17 @@ def fred(series: list[str]) -> pd.DataFrame:
 
 
 def run():
-    parts = [pmms(), h15(), h15_policy(), fred(list(FRED_SERIES))]
+    # Save whatever succeeds: one hanging endpoint must not discard the
+    # mortgage rate and Treasury yields that already downloaded fine.
+    parts = []
+    for name, fn in (("pmms", pmms), ("h15", h15), ("h15_policy", h15_policy),
+                     ("fred", lambda: fred(list(FRED_SERIES)))):
+        try:
+            parts.append(fn())
+        except Exception as e:  # noqa: BLE001
+            log.warning("rates part %s failed (%s); continuing without it", name, e)
+    if not parts:
+        raise RuntimeError("all rates sources failed")
     df = pd.concat(parts, ignore_index=True)
     df["description"] = df["series_id"].map(FRED_SERIES)
     save(df[["date", "series_id", "value", "description"]], "rates_macro")

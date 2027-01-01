@@ -418,7 +418,10 @@ def build_indicators():
     add("prime", "Prime rate (variable SBA loans reset off this)", "Rates", rs("PRIME_W"))
     add("ust10", "10-yr Treasury (CRE refi base)", "Rates", rs("DGS10"))
 
-    dq = load("mortgage_delinquency")
+    dq = load("mortgage_delinquency") if exists("mortgage_delinquency") else pd.DataFrame(
+        columns=["FIPSCode", "metric", "date", "pct"])
+    if dq.empty:
+        log.warning("mortgage_delinquency missing; delinquency indicators skipped this run")
     for fips, name in CFG["counties"].items():
         d = dq[dq.FIPSCode == fips]
         add(f"dq3089_{fips}", f"{name}: mortgages 30-89 days late", "Homes",
@@ -426,7 +429,10 @@ def build_indicators():
         add(f"dq90_{fips}", f"{name}: mortgages 90+ days late", "Homes",
             d[d.metric == "dq_90_plus"].set_index("date")["pct"])
 
-    laus = load("labor_laus")
+    laus = load("labor_laus") if exists("labor_laus") else pd.DataFrame(
+        columns=["geo", "measure", "date", "value"])
+    if laus.empty:
+        log.warning("labor_laus missing; jobs indicators skipped this run")
     for geo in CFG["counties"].values():
         u = laus[(laus.geo == geo) & (laus.measure == "unemployment_rate")].set_index("date")["value"]
         add(f"unemp_{geo}", f"{geo}: unemployment rate", "Jobs", u, note="BLS LAUS, not seasonally adj.")
@@ -669,3 +675,7 @@ def run():
             step()
         except Exception:  # noqa: BLE001
             log.exception("build step %s failed", step.__name__)
+            if step is build_indicators:
+                # Indicators are the dashboard. Re-rendering the old file with
+                # a fresh timestamp is worse than failing the run loudly.
+                raise
