@@ -38,14 +38,17 @@ CFG = load_config()
 _session = requests.Session()
 
 
-def http_get(url: str, *, params=None, headers=None, retries: int = 4, timeout: int = 120,
+def http_get(url: str, *, params=None, headers=None, retries: int = 4, timeout: int = 30,
              stream: bool = False) -> requests.Response:
     hdrs = {"User-Agent": BROWSER_UA}
     hdrs.update(headers or {})
     last = None
     for attempt in range(retries):
         try:
-            r = _session.get(url, params=params, headers=hdrs, timeout=timeout, stream=stream)
+            # Fresh session per request: federalreserve.gov hangs on a reused
+            # keep-alive connection for the second H.15 download, which used
+            # to sink the whole rates extract (and freeze the dashboard).
+            r = requests.get(url, params=params, headers=hdrs, timeout=timeout, stream=stream)
             if r.status_code in (429, 500, 502, 503, 504):
                 raise requests.HTTPError(f"{r.status_code} for {url}")
             r.raise_for_status()
